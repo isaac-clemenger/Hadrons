@@ -24,6 +24,8 @@ BEGIN_HADRONS_NAMESPACE
  i Tr[q * Gamma_{mu}](x, x) * G^{mu,nu}(x, y) * i Tr[loop * Gamma_{nu}](y, y) 
  \__________________________________________/
                     Tadpole
+By Gamma5 Hermiticity the term Tr[loop * Gamma_{nu}](y, y) should be purely imaginary, with the real part just being stochastic noise
+To test, this code has two outputs: one keeping the loops complex; the other taking i*imag(loop) * real(tadpole) (real here as the tadpole is defined with the i)
 */
 
 
@@ -35,7 +37,8 @@ public:
     GRID_SERIALIZABLE_CLASS_MEMBERS(QEDSpecsPar,
                                     std::string, tadpole,
                                     std::string, loop,
-                                    std::string, output)
+                                    std::string, output,
+                                    bool, pureImaginary)
 };
 
 
@@ -83,10 +86,11 @@ std::vector<std::string> TQEDSpecs<FImpl, VType>::getInput(void)
     return in;
 }
 
+
 template <typename FImpl, typename VType>
 std::vector<std::string> TQEDSpecs<FImpl, VType>::getOutput(void)
 {
-    std::vector<std::string> out = {getName()};
+    std::vector<std::string> out = {getName()};//,getName() + "_pureImaginary"};
     
     return out;
 }
@@ -109,6 +113,7 @@ void TQEDSpecs<FImpl, VType>::setup(void)
     envTmp(LatticeComplex, "tadpole_mu", 1, envGetGrid(ComplexField));
     envTmp(LatticeComplex, "looptrace",  1, envGetGrid(ComplexField));
     envCreate(HadronsSerializable, getName(), 1, 0);
+    //envCreate(HadronsSerializable, getName() + "_pureImaginary", 1, 0);
 }
 
 // execution ///////////////////////////////////////////////////////////////////
@@ -130,26 +135,44 @@ void TQEDSpecs<FImpl, VType>::execute(void)
     envGetTmp(LatticeComplex, tadpole_mu);
     envGetTmp(LatticeComplex, looptrace);
 
-    ComplexD result = 0;             // Output variable.
+    ComplexD result = 0;                 // Output variable.
+    //ComplexD resultPureImaginary = 0;    // PureImaginary output variable.
+
+    ComplexD ci = ComplexD(0.0,1.0);
 
     // Perform the Lorentz index contraction between the
-    // tadpole field and the EM current insertion on the loop.
+    // tadpole field and the EM current insertion on the loop. 
     for (int mu=0; mu<env().getNd(); mu++)
     {
       looptrace  = trace(loop*Gamma(Gmu[mu]));
+      if (par().pureImaginary)
+      {
+        looptrace  = ci*imag(looptrace);
+      }
       tadpole_mu = peekLorentz(tadpole, mu);
       result += TensorRemove(sum(tadpole_mu * looptrace));
+
+      /*
+      // Pure imaginary loops too
+      looptrace  = ci*imag(looptrace);
+      tadpole_mu = real(tadpole_mu);
+      resultPureImaginary += TensorRemove(sum(tadpole_mu * looptrace));
+      */
     }
     // The tadpole is assumed to already have the factor i from the
     // EM current insertion baked in. This i comes from the current
     // insertion on `loop`.
-    result *= ComplexD(0.0,1.0);
+    result *= ci;
+    //resultPureImaginary *= ci;
 
     LOG(Message) << "specs: " << result << std::endl;
+    //LOG(Message) << "specsPureImaginary: " << resultPureImaginary << std::endl;
 
     saveResult(par().output, "specs", result);
     auto &out = envGet(HadronsSerializable, getName());
     out = result;
+    //auto &outPureImaginary = envGet(HadronsSerializable, getName() + "_pureImaginary");
+    //outPureImaginary = resultPureImaginary;
 }
 
 END_MODULE_NAMESPACE

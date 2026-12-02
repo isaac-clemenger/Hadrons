@@ -23,6 +23,8 @@ BEGIN_HADRONS_NAMESPACE
  i Tr[q * Gamma_{mu}](x, x) * G^{mu,nu}(x, y)
  \__________________________________________/
                     Tadpole
+By Gamma5 Hermiticity, Tr[q * Gamma_{mu}](x, x) should be purely imaginary, hence the tadpole should be purely real
+Two codes to test it: One keeping it complex; the other only keeping the real part
 */
 BEGIN_MODULE_NAMESPACE(MContraction)
 
@@ -83,7 +85,7 @@ std::vector<std::string> TQEDTadpole<FImpl, VType>::getInput(void)
 template <typename FImpl, typename VType>
 std::vector<std::string> TQEDTadpole<FImpl, VType>::getOutput(void)
 {
-    std::vector<std::string> out = {getName()};
+    std::vector<std::string> out = {getName(),getName() + "PureReal"};
     
     return out;
 }
@@ -93,9 +95,12 @@ template <typename FImpl, typename VType>
 void TQEDTadpole<FImpl, VType>::setup(void)
 {
     envCreateLat(EmField, getName());
+    envCreateLat(EmField, getName()+ "PureReal");
     envTmp(FFT,            "fft",         1, env().getGrid());
     envTmp(LatticeComplex, "tmpcomplex",  1, envGetGrid(LatticeComplex));
-    envTmp(LatticeComplex, "tmpcomplex2", 1, envGetGrid(LatticeComplex));   
+    envTmp(LatticeComplex, "tmpcomplex2", 1, envGetGrid(LatticeComplex)); 
+    envTmp(LatticeComplex, "im_tmpcomplex",  1, envGetGrid(LatticeComplex));
+    envTmp(LatticeComplex, "im_tmpcomplex2", 1, envGetGrid(LatticeComplex));   
 }
 
 // execution ///////////////////////////////////////////////////////////////////
@@ -116,6 +121,8 @@ void TQEDTadpole<FImpl, VType>::execute(void)
     const PhotonProp& photon_prop = envGet(PhotonProp, par().photonProp);
     envGetTmp(LatticeComplex, tmpcomplex);
     envGetTmp(LatticeComplex, tmpcomplex2);
+    envGetTmp(LatticeComplex, im_tmpcomplex);
+    envGetTmp(LatticeComplex, im_tmpcomplex2);
 
     LOG(Message) << "Using photon propagator '" << par().photonProp << "'" << std::endl;
 
@@ -123,6 +130,8 @@ void TQEDTadpole<FImpl, VType>::execute(void)
     // Therefore we only need to compute cases where mu=nu.
     Complex ci(0.0,1.0);
     EmField& out = envGet(EmField, getName());
+    EmField& outPureReal = envGet(EmField, getName()+ "PureReal");
+
     for (int mu=0; mu<env().getNd(); mu++)
     {
         LOG(Message) << "Convolution in direction " << mu << std::endl;
@@ -137,6 +146,21 @@ void TQEDTadpole<FImpl, VType>::execute(void)
         tmpcomplex = ci*tmpcomplex2;
 
         pokeLorentz(out, tmpcomplex, mu);
+
+        im_tmpcomplex = ci*imag(*q[mu]);
+        startTimer("FFT");
+        fft.FFT_all_dim(im_tmpcomplex2, im_tmpcomplex, FFT::forward);
+        stopTimer("FFT");
+        im_tmpcomplex = im_tmpcomplex2 * photon_prop;
+        startTimer("FFT");
+        fft.FFT_all_dim(im_tmpcomplex2,im_tmpcomplex,FFT::backward);
+        stopTimer("FFT");
+        im_tmpcomplex = ci*im_tmpcomplex2;
+
+        pokeLorentz(outPureReal, im_tmpcomplex, mu);
+        // tmpcomplex = real(tmpcomplex);
+
+        // pokeLorentz(outPureReal, tmpcomplex, mu);
     }   
 }
 
